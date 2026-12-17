@@ -176,3 +176,14 @@ def marcar_conta_paga(usuario_id, conta_id, data_pagamento):
     conn.commit()
     cursor.close()
     conn.close()
+
+def atualizar_idioma(usuario_id, idioma):
+    conn = conectar()
+    cursor = conn.cursor()
+    cursor.execute(
+        "UPDATE usuarios SET idioma = %s WHERE id = %s",
+        (idioma, usuario_id),
+    )
+    conn.commit()
+    cursor.close()
+    conn.close()
