@@ -1,13 +1,15 @@
-import hmac
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
+import bcrypt
 import pandas as pd
 import plotly.express as px
 import streamlit as st
 
 from database import (
     criar_tabelas,
+    criar_usuario,
+    buscar_usuario_por_email,
     adicionar_movimentacao,
     listar_movimentacoes,
     adicionar_conta,
@@ -20,6 +22,13 @@ st.set_page_config(page_title="FinanceControl", page_icon="💰", layout="wide")
 
 COR_RECEITA = "#16a34a"
 COR_DESPESA = "#dc2626"
+
+IDIOMAS = {"pt": "Português", "en": "English", "es": "Español"}
+MOEDAS = {
+    "BRL": "Real brasileiro (R$)",
+    "USD": "Dólar americano (US$)",
+    "EUR": "Euro (€)",
+}
 
 st.markdown(
     """
@@ -46,6 +55,10 @@ def hoje():
     return datetime.now(ZoneInfo("America/Sao_Paulo")).date()
 
 
+def uid():
+    return st.session_state["usuario"]["id"]
+
+
 def formatar_moeda(valor):
     sinal = "-" if valor < 0 else ""
     texto = f"{abs(valor):,.2f}"
@@ -54,7 +67,7 @@ def formatar_moeda(valor):
 
 
 def carregar_dataframe():
-    dados = listar_movimentacoes()
+    dados = listar_movimentacoes(uid())
     return pd.DataFrame(dados, columns=["ID", "Tipo", "Descrição", "Valor", "Data"])
 
 
@@ -75,6 +88,24 @@ def estilizar(fig, altura=320):
     fig.update_xaxes(title=None)
     fig.update_yaxes(title=None)
     return fig
+
+
+def gerar_hash(senha):
+    return bcrypt.hashpw(senha.encode(), bcrypt.gensalt()).decode()
+
+
+def senha_confere(senha, senha_hash):
+    return bcrypt.checkpw(senha.encode(), senha_hash.encode())
+
+
+def iniciar_sessao(id_usuario, nome, email, idioma, moeda):
+    st.session_state["usuario"] = {
+        "id": id_usuario,
+        "nome": nome,
+        "email": email,
+        "idioma": idioma,
+        "moeda": moeda,
+    }
 
 
 # ---------- Página: Dashboard ----------
@@ -178,7 +209,9 @@ def pagina_movimentacoes():
             if descricao.strip() == "" or valor <= 0:
                 st.error("Preencha a descrição e um valor maior que zero.")
             else:
-                adicionar_movimentacao(tipo, descricao.strip(), valor, data.isoformat())
+                adicionar_movimentacao(
+                    uid(), tipo, descricao.strip(), valor, data.isoformat()
+                )
                 st.toast("Movimentação salva!", icon="✅")
 
     with aba_historico:
@@ -203,7 +236,7 @@ def pagina_movimentacoes():
 
             if st.button("Apagar"):
                 if confirmar:
-                    apagar_movimentacao(opcoes[escolhida])
+                    apagar_movimentacao(uid(), opcoes[escolhida])
                     st.rerun()
                 else:
                     st.warning("Marque a confirmação antes de apagar.")
@@ -227,10 +260,10 @@ def pagina_contas():
         if desc_conta.strip() == "" or valor_conta <= 0:
             st.error("Preencha a descrição e um valor maior que zero.")
         else:
-            adicionar_conta(desc_conta.strip(), valor_conta, vencimento.isoformat())
+            adicionar_conta(uid(), desc_conta.strip(), valor_conta, vencimento.isoformat())
             st.toast("Conta cadastrada!", icon="✅")
 
-    pendentes = listar_contas_pendentes()
+    pendentes = listar_contas_pendentes(uid())
     total = sum(conta[2] for conta in pendentes)
 
     with st.container(border=True):
@@ -252,38 +285,77 @@ def pagina_contas():
             else:
                 col3.write(f"Vence em {vence.strftime('%d/%m/%Y')}")
             if col4.button("Marcar como paga", key=f"pagar_{conta_id}"):
-                marcar_conta_paga(conta_id, hoje().isoformat())
+                marcar_conta_paga(uid(), conta_id, hoje().isoformat())
                 st.rerun()
 
 
-# ---------- Login ----------
-def tela_login():
-    _, centro, _ = st.columns([1, 1.3, 1])
+# ---------- Entrar e criar conta ----------
+def tela_acesso():
+    _, centro, _ = st.columns([1, 1.4, 1])
     with centro:
         st.markdown("## 💰 FinanceControl")
         st.caption("Controle financeiro para pequenos negócios")
-        with st.container(border=True):
+        aba_entrar, aba_criar = st.tabs(["Entrar", "Criar conta"])
+
+        with aba_entrar:
             with st.form("form_login"):
-                usuario = st.text_input("Usuário")
-                senha = st.text_input("Senha", type="password")
+                email = st.text_input("E-mail", key="login_email")
+                senha = st.text_input("Senha", type="password", key="login_senha")
                 entrar = st.form_submit_button("Entrar", type="primary")
 
-    if entrar:
-        usuario_ok = hmac.compare_digest(
-            usuario.encode(), st.secrets["usuario"].encode()
-        )
-        senha_ok = hmac.compare_digest(senha.encode(), st.secrets["senha"].encode())
-        if usuario_ok and senha_ok:
-            st.session_state["logado"] = True
-            st.rerun()
-        else:
-            with centro:
-                st.error("Usuário ou senha incorretos.")
+            if entrar:
+                usuario = buscar_usuario_por_email(email.strip().lower())
+                if usuario and senha_confere(senha, usuario[3]):
+                    iniciar_sessao(usuario[0], usuario[1], usuario[2], usuario[4], usuario[5])
+                    st.rerun()
+                else:
+                    st.error("E-mail ou senha incorretos.")
+
+        with aba_criar:
+            with st.form("form_cadastro"):
+                nome = st.text_input("Nome", key="cad_nome")
+                email_novo = st.text_input("E-mail", key="cad_email")
+                c1, c2 = st.columns(2)
+                idioma = c1.selectbox(
+                    "Idioma", list(IDIOMAS.keys()), format_func=lambda i: IDIOMAS[i]
+                )
+                moeda = c2.selectbox(
+                    "Moeda", list(MOEDAS.keys()), format_func=lambda m: MOEDAS[m]
+                )
+                senha_nova = st.text_input(
+                    "Senha (mínimo 8 caracteres)", type="password", key="cad_senha"
+                )
+                senha_rep = st.text_input(
+                    "Repita a senha", type="password", key="cad_senha2"
+                )
+                criar = st.form_submit_button("Criar conta", type="primary")
+
+            if criar:
+                email_limpo = email_novo.strip().lower()
+                if nome.strip() == "":
+                    st.error("Informe o seu nome.")
+                elif "@" not in email_limpo or "." not in email_limpo:
+                    st.error("Informe um e-mail válido.")
+                elif len(senha_nova) < 8:
+                    st.error("A senha precisa ter pelo menos 8 caracteres.")
+                elif len(senha_nova.encode()) > 72:
+                    st.error("A senha pode ter no máximo 72 caracteres.")
+                elif senha_nova != senha_rep:
+                    st.error("As senhas não são iguais.")
+                else:
+                    novo_id = criar_usuario(
+                        nome.strip(), email_limpo, gerar_hash(senha_nova), idioma, moeda
+                    )
+                    if novo_id is None:
+                        st.error("Já existe uma conta com esse e-mail.")
+                    else:
+                        iniciar_sessao(novo_id, nome.strip(), email_limpo, idioma, moeda)
+                        st.rerun()
 
 
 # ---------- Menu lateral ----------
-if not st.session_state.get("logado", False):
-    tela_login()
+if "usuario" not in st.session_state:
+    tela_acesso()
     st.stop()
 
 PAGINAS = {
@@ -293,12 +365,12 @@ PAGINAS = {
 }
 
 st.sidebar.markdown("### 💰 FinanceControl")
-st.sidebar.caption("Controle financeiro para pequenos negócios")
+st.sidebar.caption(f"Olá, {st.session_state['usuario']['nome']}")
 st.sidebar.divider()
 escolha = st.sidebar.radio("Menu", list(PAGINAS.keys()), label_visibility="collapsed")
 st.sidebar.divider()
 if st.sidebar.button("Sair"):
-    st.session_state["logado"] = False
+    st.session_state.pop("usuario", None)
     st.rerun()
 
 PAGINAS[escolha]()
