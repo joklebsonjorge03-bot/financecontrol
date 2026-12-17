@@ -58,9 +58,10 @@ def carregar_dataframe():
     return pd.DataFrame(dados, columns=["ID", "Tipo", "Descrição", "Valor", "Data"])
 
 
-CONFIG_COLUNAS = {
-    "Valor": st.column_config.NumberColumn("Valor", format="R$ %.2f"),
-}
+def tabela_para_exibir(df):
+    tabela = df.copy()
+    tabela["Valor"] = tabela["Valor"].apply(formatar_moeda)
+    return tabela
 
 
 def estilizar(fig, altura=320):
@@ -71,6 +72,8 @@ def estilizar(fig, altura=320):
         plot_bgcolor="rgba(0,0,0,0)",
         showlegend=False,
     )
+    fig.update_xaxes(title=None)
+    fig.update_yaxes(title=None)
     return fig
 
 
@@ -135,12 +138,19 @@ def pagina_dashboard():
             if gastos.empty:
                 st.info("Sem despesas neste mês.")
             else:
-                rosca = px.pie(gastos, names="Descrição", values="Valor", hole=0.55)
+                rosca = px.pie(
+                    gastos,
+                    names="Descrição",
+                    values="Valor",
+                    hole=0.55,
+                    color_discrete_sequence=px.colors.qualitative.Pastel,
+                )
+                rosca.update_traces(textinfo="label+percent")
                 st.plotly_chart(estilizar(rosca))
 
     with st.expander("Ver movimentações do mês"):
         tabela_mes = df_mes.drop(columns=["Mês"])
-        st.dataframe(tabela_mes, hide_index=True, column_config=CONFIG_COLUNAS)
+        st.dataframe(tabela_para_exibir(tabela_mes), hide_index=True)
         csv = tabela_mes.to_csv(index=False).encode("utf-8-sig")
         st.download_button(
             "Baixar relatório (CSV)",
@@ -177,7 +187,7 @@ def pagina_movimentacoes():
             st.info("Nenhuma movimentação cadastrada ainda.")
             return
 
-        st.dataframe(df, hide_index=True, column_config=CONFIG_COLUNAS)
+        st.dataframe(tabela_para_exibir(df), hide_index=True)
 
         with st.expander("🗑️ Apagar movimentação"):
             opcoes = {}
