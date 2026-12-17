@@ -16,7 +16,12 @@ from database import (
 
 st.set_page_config(page_title="FinanceControl", page_icon="💰", layout="wide")
 
-criar_tabelas()
+@st.cache_resource
+def iniciar_banco():
+    criar_tabelas()
+
+
+iniciar_banco()
 
 
 def formatar_moeda(valor):
