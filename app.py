@@ -1,3 +1,4 @@
+import calendar
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -14,6 +15,7 @@ from database import (
     adicionar_movimentacao,
     listar_movimentacoes,
     adicionar_conta,
+    adicionar_contas,
     listar_contas_pendentes,
     marcar_conta_paga,
     apagar_movimentacao,
@@ -27,6 +29,13 @@ from i18n import (
     formatar_moeda,
     formatar_data,
     simbolo_moeda,
+)
+from legal import (
+    SUPORTE_EMAIL,
+    SUPORTE_WHATSAPP_NUMERO,
+    SUPORTE_WHATSAPP_TEXTO,
+    politica_texto,
+    termos_texto,
 )
 
 st.set_page_config(page_title="FinanceControl", page_icon="💰", layout="wide")
@@ -57,6 +66,21 @@ iniciar_banco()
 # ---------- Funções de apoio ----------
 def hoje():
     return datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+
+
+def somar_meses(data, meses):
+    total = data.month - 1 + meses
+    ano = data.year + total // 12
+    mes = total % 12 + 1
+    ultimo_dia = calendar.monthrange(ano, mes)[1]
+    return data.replace(year=ano, month=mes, day=min(data.day, ultimo_dia))
+
+
+def dividir_valor(total, parcelas):
+    centavos = round(total * 100)
+    base = centavos // parcelas
+    ultima = centavos - base * (parcelas - 1)
+    return [base / 100] * (parcelas - 1) + [ultima / 100]
 
 
 def uid():
@@ -118,6 +142,28 @@ def iniciar_sessao(id_usuario, nome, email, idioma, moeda):
         "idioma": idioma,
         "moeda": moeda,
     }
+
+
+def abrir_documento(chave):
+    @st.dialog(t(chave), width="large")
+    def _janela():
+        if idioma_atual() != "pt":
+            st.caption(t("doc_pt"))
+        st.markdown(politica_texto() if chave == "politica" else termos_texto())
+
+    _janela()
+
+
+def bloco_contato(local):
+    st.markdown(f"**{t('ajuda_contato')}**")
+    st.markdown(f"✉️ [{SUPORTE_EMAIL}](mailto:{SUPORTE_EMAIL})")
+    st.markdown(
+        f"💬 [WhatsApp {SUPORTE_WHATSAPP_TEXTO}](https://wa.me/{SUPORTE_WHATSAPP_NUMERO})"
+    )
+    if st.button(t("termos"), key=f"termos_{local}"):
+        abrir_documento("termos")
+    if st.button(t("politica"), key=f"politica_{local}"):
+        abrir_documento("politica")
 
 
 # ---------- Página: Dashboard ----------
@@ -282,19 +328,48 @@ def pagina_contas():
                 format="%.2f",
                 key="valor_conta",
             )
-            vencimento = st.date_input(
+            c3, c4 = st.columns(2)
+            vencimento = c3.date_input(
                 t("vencimento"),
                 value=hoje(),
                 format=FORMATO_DATA_INPUT[idioma_atual()],
             )
+            parcelas = c4.number_input(
+                t("parcelas"), min_value=1, max_value=60, value=1, step=1
+            )
+            modo = st.radio(
+                t("valor_e"),
+                ["total", "parcela"],
+                format_func=lambda m: t("valor_total") if m == "total" else t("valor_parcela"),
+                horizontal=True,
+            )
+            st.caption(t("parcelas_aviso"))
             salvar_conta = st.form_submit_button(t("btn_conta"), type="primary")
 
     if salvar_conta:
         if desc_conta.strip() == "" or valor_conta <= 0:
             st.error(t("err_preencher"))
         else:
-            adicionar_conta(uid(), desc_conta.strip(), valor_conta, vencimento.isoformat())
-            st.toast(t("toast_conta"), icon="✅")
+            n = int(parcelas)
+            if modo == "total":
+                valores = dividir_valor(valor_conta, n)
+            else:
+                valores = [round(valor_conta, 2)] * n
+
+            novas_contas = []
+            for i, valor_parcela in enumerate(valores):
+                if n == 1:
+                    descricao = desc_conta.strip()
+                else:
+                    descricao = f"{desc_conta.strip()} ({i + 1}/{n})"
+                data_venc = somar_meses(vencimento, i).isoformat()
+                novas_contas.append((descricao, valor_parcela, data_venc))
+
+            adicionar_contas(uid(), novas_contas)
+            if n == 1:
+                st.toast(t("toast_conta"), icon="✅")
+            else:
+                st.toast(t("toast_parcelas", n=n), icon="✅")
 
     pendentes = listar_contas_pendentes(uid())
     total = sum(conta[2] for conta in pendentes)
@@ -372,6 +447,7 @@ def tela_acesso():
                 senha_rep = st.text_input(
                     t("senha_rep"), type="password", key="cad_senha2"
                 )
+                aceito = st.checkbox(t("aceite"))
                 criar = st.form_submit_button(t("btn_criar"), type="primary")
 
             if criar:
@@ -386,6 +462,8 @@ def tela_acesso():
                     st.error(t("err_senha_longa"))
                 elif senha_nova != senha_rep:
                     st.error(t("err_senha_dif"))
+                elif not aceito:
+                    st.error(t("err_aceite"))
                 else:
                     novo_id = criar_usuario(
                         nome.strip(), email_limpo, gerar_hash(senha_nova), idioma, moeda
@@ -395,6 +473,9 @@ def tela_acesso():
                     else:
                         iniciar_sessao(novo_id, nome.strip(), email_limpo, idioma, moeda)
                         st.rerun()
+
+        st.divider()
+        bloco_contato("login")
 
 
 # ---------- Menu lateral ----------
@@ -437,5 +518,9 @@ if novo_idioma != usuario["idioma"]:
 if st.sidebar.button(t("sair")):
     st.session_state.pop("usuario", None)
     st.rerun()
+
+st.sidebar.divider()
+with st.sidebar:
+    bloco_contato("menu")
 
 PAGINAS[escolha]()

@@ -50,6 +50,9 @@ def criar_tabelas():
     cursor.execute(
         "CREATE INDEX IF NOT EXISTS idx_contas_usuario ON contas_pagar (usuario_id)"
     )
+    cursor.execute(
+        "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS aceitou_termos_em TIMESTAMP"
+    )
     conn.commit()
     cursor.close()
     conn.close()
@@ -61,8 +64,8 @@ def criar_usuario(nome, email, senha_hash, idioma, moeda):
     cursor = conn.cursor()
     try:
         cursor.execute(
-            "INSERT INTO usuarios (nome, email, senha_hash, idioma, moeda) "
-            "VALUES (%s, %s, %s, %s, %s) RETURNING id",
+            "INSERT INTO usuarios (nome, email, senha_hash, idioma, moeda, aceitou_termos_em) "
+            "VALUES (%s, %s, %s, %s, %s, NOW()) RETURNING id",
             (nome, email, senha_hash, idioma, moeda),
         )
         novo_id = cursor.fetchone()[0]
@@ -87,6 +90,18 @@ def buscar_usuario_por_email(email):
     cursor.close()
     conn.close()
     return usuario
+
+
+def atualizar_idioma(usuario_id, idioma):
+    conn = conectar()
+    cursor = conn.cursor()
+    cursor.execute(
+        "UPDATE usuarios SET idioma = %s WHERE id = %s",
+        (idioma, usuario_id),
+    )
+    conn.commit()
+    cursor.close()
+    conn.close()
 
 
 # ---------- Movimentações ----------
@@ -143,6 +158,19 @@ def adicionar_conta(usuario_id, descricao, valor, vencimento):
     conn.close()
 
 
+def adicionar_contas(usuario_id, contas):
+    conn = conectar()
+    cursor = conn.cursor()
+    cursor.executemany(
+        "INSERT INTO contas_pagar (usuario_id, descricao, valor, vencimento) "
+        "VALUES (%s, %s, %s, %s)",
+        [(usuario_id, descricao, valor, venc) for descricao, valor, venc in contas],
+    )
+    conn.commit()
+    cursor.close()
+    conn.close()
+
+
 def listar_contas_pendentes(usuario_id):
     conn = conectar()
     cursor = conn.cursor()
@@ -173,17 +201,6 @@ def marcar_conta_paga(usuario_id, conta_id, data_pagamento):
             "VALUES (%s, %s, %s, %s, %s)",
             (usuario_id, "Despesa", conta[0], conta[1], data_pagamento),
         )
-    conn.commit()
-    cursor.close()
-    conn.close()
-
-def atualizar_idioma(usuario_id, idioma):
-    conn = conectar()
-    cursor = conn.cursor()
-    cursor.execute(
-        "UPDATE usuarios SET idioma = %s WHERE id = %s",
-        (idioma, usuario_id),
-    )
     conn.commit()
     cursor.close()
     conn.close()
