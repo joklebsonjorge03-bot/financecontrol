@@ -236,8 +236,13 @@ def pagina_dashboard():
                     hole=0.55,
                     color_discrete_sequence=px.colors.qualitative.Pastel,
                 )
-                rosca.update_traces(textinfo="label+percent")
-                st.plotly_chart(estilizar(rosca))
+                rosca.update_traces(textinfo="percent", textposition="outside")
+                figura = estilizar(rosca)
+                figura.update_layout(
+                    showlegend=True,
+                    margin=dict(l=0, r=0, t=30, b=30),
+                )
+                st.plotly_chart(figura)
 
     with st.expander(t("ver_movs_mes")):
         tabela_mes = df_mes.drop(columns=["Mês"])
