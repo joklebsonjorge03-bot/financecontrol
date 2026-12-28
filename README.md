@@ -16,5 +16,8 @@ Many small businesses track money on paper or in scattered spreadsheets, so it i
 ## Tech stack
 Python, Streamlit, PostgreSQL, Pandas, Plotly
 
+## Screenshots
+![Dashboard](images/dashboard.png)
+
 ## Contact
 joklebsonjorge03@gmail.com
