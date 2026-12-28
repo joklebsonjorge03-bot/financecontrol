@@ -16,6 +16,11 @@ Many small businesses track money on paper or in scattered spreadsheets, so it i
 ## Tech stack
 Python, Streamlit, PostgreSQL, Pandas, Plotly
 
+## Live demo
+[Try FinanceControl](https://financecontrol-vr.streamlit.app/)
+
+Create a free test account using fictitious data.
+
 ## Screenshots
 ![Dashboard](images/dashboard.png)
 
